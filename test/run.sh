@@ -26,6 +26,12 @@ cp -a "$ROMFS/." "$D/root/"
 mkdir "$D/root/test"
 cp "$PROBE" "$D/root/test/probe"
 cp "$HERE/guest-init.sh" "$D/root/test/init"
+# The factory settings, which rc writes at the first boot.
+python3 - "$ROMFS/../user/shared/defaults.c" > "$D/root/test/defaults" <<'P'
+import re, shlex, sys
+found = dict(re.findall(r'^\s*\{\s*"([^"]+)"\s*,\s*"([^"\\]*)"\s*\}', open(sys.argv[1], encoding="utf-8", errors="replace").read(), re.M))
+print("nvram " + " ".join("set " + shlex.quote(f"{k}={v}") for k, v in found.items()))
+P
 chmod +x "$D/root/test/"*
 # The configuration that ships in the firmware, with only the server filled in.
 tpl=$ROMFS/usr/share/storage/singbox/config.json

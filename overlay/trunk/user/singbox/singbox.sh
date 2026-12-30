@@ -92,7 +92,9 @@ rules_on() {
 		# Firewall rebuilt while sing-box is being restarted: keep the traffic stopped.
 		[ -f "$RUN/on" ] || return 1
 	fi
+	modprobe -q iptable_mangle
 	rules_one iptables 4 "$tun" "$PRIVATE4"
+	have_ip6 && modprobe -q ip6table_mangle
 	have_ip6 && rules_one ip6tables 6 "$tun" "$PRIVATE6"
 	ip route flush cache 2>/dev/null
 	touch "$RUN/on"

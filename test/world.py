@@ -72,7 +72,7 @@ tcp("2001:db8::8", 80, b"path=proxy", v6=True)
 tcp("0.0.0.0", 8080, b"path=private")
 udp("198.51.100.7", 9999, lambda d: b"path=direct")
 udp("198.51.100.8", 9999, lambda d: b"path=proxy")
-udp("0.0.0.0", 5300, dns("198.51.100.1"))
+udp("127.0.0.1", 53, dns("198.51.100.1"))  # QEMU shows it as 10.0.2.2, the provider's DNS
 udp("127.0.0.1", 5301, dns("198.51.100.2"))
 tls13(9443, sys.argv[1], sys.argv[2])
 print("world is up", flush=True)

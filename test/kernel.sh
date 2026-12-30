@@ -13,6 +13,28 @@ if [ ! -d "$K" ]; then
     git -C "$UP" archive HEAD:trunk/linux-3.4.x | tar -x -C "$K"
 fi
 m() { make -C "$K" ARCH=mips CROSS_COMPILE="$CROSS" "$@"; }
+# The router's nvram driver, on memory instead of a flash partition.
+sed -i '/depends on MTD_RALINK/d' "$K/drivers/nvram/Kconfig"
+grep -q ramflash "$K/drivers/nvram/Makefile" || echo 'obj-y += ramflash.o' >> "$K/drivers/nvram/Makefile"
+cat > "$K/drivers/nvram/ramflash.c" <<'C'
+#include <linux/kernel.h>
+#include <linux/string.h>
+static unsigned char flash[0x10000];
+int ra_mtd_read_nm(char *name, loff_t from, size_t len, u_char *buf)
+{
+	if (from + len > sizeof(flash))
+		return -1;
+	memcpy(buf, flash + from, len);
+	return 0;
+}
+int ra_mtd_write_nm(char *name, loff_t to, size_t len, const u_char *buf)
+{
+	if (to + len > sizeof(flash))
+		return -1;
+	memcpy(flash + to, buf, len);
+	return 0;
+}
+C
 m malta_defconfig > /dev/null
 # Network stack as on the router, modules built in.
 grep -E '^CONFIG_(NET|NETFILTER|NF|IP|IP6|IPV6|INET|INET6|BRIDGE|VLAN|TUN|SQUASHFS|XZ|XFRM|NAT|DNS)[A-Z0-9_]*=' "$router" \
@@ -38,6 +60,8 @@ CONFIG_DEVTMPFS=y
 CONFIG_NAMESPACES=y
 CONFIG_NET_NS=y
 CONFIG_VETH=y
+CONFIG_MTD=y
+CONFIG_ASUS_NVRAM_API=y
 CONFIG_SERIAL_8250=y
 CONFIG_SERIAL_8250_CONSOLE=y
 C
@@ -48,7 +72,7 @@ while IFS='=' read -r k v; do
 done < "$OUT/router-net"
 sed -i -E 's/^CONFIG_CPU_BIG_ENDIAN=y/# CONFIG_CPU_BIG_ENDIAN is not set/; s/^CONFIG_CPU_MIPS32_R1=y/# CONFIG_CPU_MIPS32_R1 is not set/; s/^CONFIG_HZ_100=y/# CONFIG_HZ_100 is not set/' "$K/.config"
 (yes '' || true) | m oldconfig > "$OUT/oldconfig.log" 2>&1 || true
-for need in CONFIG_TUN CONFIG_NETFILTER_XT_TARGET_MARK CONFIG_IP_MULTIPLE_TABLES CONFIG_IP6_NF_MANGLE CONFIG_NET_NS CONFIG_VETH CONFIG_SQUASHFS_XZ CONFIG_PCNET32 CONFIG_BLK_DEV_PIIX; do
+for need in CONFIG_TUN CONFIG_NETFILTER_XT_TARGET_MARK CONFIG_IP_MULTIPLE_TABLES CONFIG_IP6_NF_MANGLE CONFIG_ASUS_NVRAM_API CONFIG_NET_NS CONFIG_VETH CONFIG_SQUASHFS_XZ CONFIG_PCNET32 CONFIG_BLK_DEV_PIIX; do
     grep -q "^$need=y" "$K/.config" || { echo "::error::test kernel lost $need"; exit 1; }
 done
 m -j"$(nproc)" vmlinux

@@ -1,7 +1,7 @@
 #!/bin/sh
 # PID 1 in the emulated router: the firmware's real root filesystem, kernel version,
-# busybox, iptables, dnsmasq, singbox.sh and sing-box. Only what needs the router's
-# chips is replaced: nvram, and rc's part in restarting dnsmasq.
+# nvram driver, web server, rc (firewall, dnsmasq, service control), singbox.sh and
+# sing-box. Missing are the switch, the Wi-Fi and the flash.
 export PATH=/sbin:/usr/sbin:/bin:/usr/bin
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
@@ -33,24 +33,15 @@ finish() {
 	sync; reboot -f 2>/dev/null; echo b > /proc/sysrq-trigger; sleep 100
 }
 
-# --- stand-ins
-NV=/tmp/nv; mkdir -p $NV
-cat > /tmp/nvram <<'X'
-#!/bin/sh
-case "$1" in get) cat "/tmp/nv/$2" 2>/dev/null; echo ;; set) echo "${2#*=}" > "/tmp/nv/${2%%=*}" ;; esac
-X
-cat > /tmp/restart_dhcpd <<'X'
-#!/bin/sh
-# As rc/services_ex.c does it
-killall -q dnsmasq; sleep 1
-{ echo "interface=br0"; echo "bind-dynamic"; echo "user=nobody"; echo "no-negcache"
-  if [ -f /var/run/singbox.dns ]; then echo "server=127.0.0.1#5335"; echo no-resolv
-  else echo "server=10.0.2.2#5300"; echo no-resolv; fi; } > /etc/dnsmasq.conf
-dnsmasq
-X
-chmod +x /tmp/nvram /tmp/restart_dhcpd
-mount --bind /tmp/nvram "$(which nvram)" && mount --bind /tmp/restart_dhcpd /sbin/restart_dhcpd || bad "stand-ins"
-for kv in singbox_enable=1 singbox_dns=1 singbox_lan_mode=0 singbox_lan_list=; do nvram set $kv; done
+# --- settings: the router's own driver and factory defaults, then what this network needs
+mknod /dev/nvram c 228 0 2>/dev/null
+sh /test/defaults || bad "factory settings"
+nvram set sw_mode=1 set wan_route_x=IP_Routed set http_username=admin set http_passwd=admin set http_access=0 \
+	set lan_ipaddr=192.168.2.1 set lan_netmask=255.255.255.0 set dhcp_enable_x=0 set ip6_service=static6 \
+	set wan_proto=static set wan0_proto=static set wan0_ifname=eth0 set wan0_ifname_t=eth0 set wan0_ipaddr=10.0.2.15 set wan0_dns=10.0.2.2
+expect "nvram works" "0/1" sh -c 'echo $(nvram get singbox_enable)/$(nvram get singbox_dns)'
+mtd_storage.sh fill > /dev/null 2>&1
+echo "nameserver 10.0.2.2" > /etc/resolv.conf
 
 # --- the network: eth0 is the WAN, br0 the LAN, one client in its own namespace
 echo 1 > /proc/sys/net/ipv4/ip_forward
@@ -65,43 +56,45 @@ ip link add veth0 type veth peer name veth1
 brctl addif br0 veth0; ip link set veth0 up
 ip link set veth1 netns client
 ip netns exec client sh -c 'ip link set lo up; ip addr add 192.168.2.10/24 dev veth1; ip link set veth1 up; ip route add default via 192.168.2.1; ip -6 addr add fd00:2::10/64 dev veth1; ip -6 route add default via fd00:2::1'
-iptables -P INPUT DROP; iptables -P FORWARD DROP
-ip6tables -P INPUT DROP; ip6tables -P FORWARD DROP
-base_rules() {
-	local c
-	for c in iptables ip6tables; do
-		$c -F; $c -t mangle -F PREROUTING
-		$c -A INPUT -m conntrack --ctstate INVALID -j DROP
-		$c -A INPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
-		$c -A INPUT -i lo -j ACCEPT; $c -A INPUT -i br0 -j ACCEPT
-		$c -A FORWARD -m conntrack --ctstate INVALID -j DROP
-		$c -A FORWARD -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
-		$c -A FORWARD -i br0 -j ACCEPT
-	done
-	ip6tables -A INPUT -p icmpv6 -j ACCEPT
-	iptables -t nat -F; iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE
-}
-base_rules
+restart_firewall
+expect "the firmware's firewall is up" "-P FORWARD DROP" iptables -S FORWARD
+expect "and its NAT" "eth0" iptables -t nat -S POSTROUTING
 restart_dhcpd
+httpd -p 80
 sleep 3
 
 echo "kernel $(uname -r), $(grep MemTotal /proc/meminfo)"
 expect "direct before start" "path=direct" client http 198.51.100.7:80
 expect "dns before start" "198.51.100.1" client dns 192.168.2.1:53 where.test
 
+# --- the web page
+PAGE=http://192.168.2.1/Advanced_Services_SingBox.asp
+apply() { # config key=value...
+	expect "the web page takes $(basename $1)" "status 200" client apply http://192.168.2.1/start_apply.htm "$@"
+	# init's part: httpd leaves a marker for each service it wants restarted
+	local n=0
+	while [ $n -lt 10 ] && [ ! -f /tmp/rc_notification/restart_singbox ]; do sleep 1; n=$((n + 1)); done
+	if rm /tmp/rc_notification/restart_singbox 2>/dev/null; then ok "and asks for a restart"; else bad "no restart asked: $(ls /tmp/rc_notification)"; fi
+	restart_singbox
+}
+expect "the web page wants a password" "status 401" env NOAUTH=1 ip netns exec client /test/probe page $PAGE
+expect "the web page is there, in Chinese" "status 200" client page $PAGE '哪些设备走代理' 'server.example.com' '</html>'
+expect "and complete" "missing []" client page $PAGE '哪些设备走代理' 'server.example.com' '</html>'
+expect "the menu lists it" "missing []" client page http://192.168.2.1/state.js 'Advanced_Services_SingBox.asp' 'found_app_singbox'
+
 # --- a config that was never filled in must leave the network alone
-cp /usr/share/storage/singbox/config.json /etc/storage/singbox/config.json
-singbox.sh start; sleep 4
+nvram set singbox_enable=1
+restart_singbox; sleep 4
 expect "unfilled config is refused" "server.example.com" cat /tmp/sbstate.txt
 expect "and changes nothing" "path=direct" client http 198.51.100.7:80
-singbox.sh stop
 
 run_with() { # name config
 	local n=0
-	cp "$2" /etc/storage/singbox/config.json
-	singbox.sh restart
+	apply "$2" singbox_enable=1 singbox_dns=1 singbox_lan_mode=0 singbox_lan_list=
+	expect "the config is saved as typed" "same" sh -c "cmp $2 /etc/storage/singbox/config.json && echo same"
 	while [ $n -lt 150 ] && ! grep -q '运行中' /tmp/sbstate.txt; do sleep 1; n=$((n + 1)); done
 	echo "$1: up after ${n}s: $(cat /tmp/sbstate.txt)"
+	expect "the web page shows it running" "missing []" client page $PAGE '运行中'
 }
 
 for proto in reality hysteria2; do
@@ -116,7 +109,7 @@ for proto in reality hysteria2; do
 done
 expect "LAN and private addresses stay direct" "path=private" client http 10.0.2.2:8080
 
-base_rules; singbox.sh reload
+restart_firewall
 expect "survives a firewall rebuild" "path=proxy" client http 198.51.100.7:80
 
 for t in "1 192.168.2.10 proxy" "1 192.168.2.99 direct" "2 192.168.2.10 direct" "2 192.168.2.99 proxy"; do
@@ -131,12 +124,13 @@ nvram set singbox_lan_mode=0; nvram set singbox_lan_list=; singbox.sh reload
 
 kill -9 $(pidof sing-box); sleep 2
 expect "nothing leaks while sing-box is down" "FAIL" client http 198.51.100.7:80
-base_rules; singbox.sh reload
+restart_firewall
 expect "nor when the firewall is rebuilt meanwhile" "FAIL" client http 198.51.100.7:80
 n=0; while [ $n -lt 90 ]; do sleep 2; n=$((n + 2)); grep -q '运行中' /tmp/sbstate.txt && break; done
 expect "comes back by itself (${n}s)" "path=proxy" client http 198.51.100.7:80
 
-singbox.sh stop
+apply /test/hysteria2.json singbox_enable=0
+expect "switched off" "0" nvram get singbox_enable
 expect "direct after stop" "path=direct" client http 198.51.100.7:80
 expect "dns after stop" "198.51.100.1" client dns 192.168.2.1:53 where.test
 expect "no rules left" "left=0" sh -c 'echo left=$( (iptables-save; ip6tables-save; ip rule; ip -6 rule; ip route show table 233) 2>/dev/null | grep -ciE "singbox|singtun|lookup 233|unreachable default")'
