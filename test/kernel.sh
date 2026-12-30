@@ -35,6 +35,16 @@ int ra_mtd_write_nm(char *name, loff_t to, size_t len, const u_char *buf)
 	return 0;
 }
 C
+# Upstream turned the MIPS interrupt controller code into MediaTek's. The emulated
+# board has none, so leave it out.
+sed -i '/^config MIPS_MALTA$/,/^config /{/select \(IRQ\|CSRC\)_GIC/d}' "$K/arch/mips/Kconfig"
+grep -q nogic "$K/arch/mips/mti-malta/Makefile" || echo 'obj-y += nogic.o' >> "$K/arch/mips/mti-malta/Makefile"
+sed -i 's/\bfw_getcmdline\b/prom_getcmdline/' "$K"/arch/mips/mti-malta/*.c
+cat > "$K/arch/mips/mti-malta/nogic.c" <<'C'
+unsigned int gic_present, gic_frequency, gic_irq_base;
+void gic_init(void) { }
+void gic_irq_dispatch(void) { }
+C
 m malta_defconfig > /dev/null
 # Network stack as on the router, modules built in.
 grep -E '^CONFIG_(NET|NETFILTER|NF|IP|IP6|IPV6|INET|INET6|BRIDGE|VLAN|TUN|SQUASHFS|XZ|XFRM|NAT|DNS)[A-Z0-9_]*=' "$router" \
@@ -47,14 +57,12 @@ CONFIG_HZ_250=y
 CONFIG_PREEMPT_NONE=y
 CONFIG_NET_VENDOR_AMD=y
 CONFIG_PCNET32=y
-CONFIG_IDE=y
-CONFIG_BLK_DEV_IDE=y
-CONFIG_IDE_GENERIC=y
-CONFIG_IDE_GD=y
-CONFIG_IDE_GD_ATA=y
-CONFIG_BLK_DEV_IDEPCI=y
-CONFIG_BLK_DEV_IDEDMA_PCI=y
-CONFIG_BLK_DEV_PIIX=y
+CONFIG_SCSI=y
+CONFIG_BLK_DEV_SD=y
+CONFIG_ATA=y
+CONFIG_ATA_SFF=y
+CONFIG_ATA_BMDMA=y
+CONFIG_ATA_PIIX=y
 CONFIG_TMPFS=y
 CONFIG_DEVTMPFS=y
 CONFIG_NAMESPACES=y
@@ -70,9 +78,13 @@ while IFS='=' read -r k v; do
     sed -i -E "/^(# )?$k(=| is not set)/d" "$K/.config"
     echo "$k=$v" >> "$K/.config"
 done < "$OUT/router-net"
+for k in MTD_RALINK RALINK_GPIO; do # MediaTek's own hardware, on by default in this tree
+    sed -i "/^CONFIG_$k=/d" "$K/.config"
+    echo "# CONFIG_$k is not set" >> "$K/.config"
+done
 sed -i -E 's/^CONFIG_CPU_BIG_ENDIAN=y/# CONFIG_CPU_BIG_ENDIAN is not set/; s/^CONFIG_CPU_MIPS32_R1=y/# CONFIG_CPU_MIPS32_R1 is not set/; s/^CONFIG_HZ_100=y/# CONFIG_HZ_100 is not set/' "$K/.config"
 (yes '' || true) | m oldconfig > "$OUT/oldconfig.log" 2>&1 || true
-for need in CONFIG_TUN CONFIG_NETFILTER_XT_TARGET_MARK CONFIG_IP_MULTIPLE_TABLES CONFIG_IP6_NF_MANGLE CONFIG_ASUS_NVRAM_API CONFIG_NET_NS CONFIG_VETH CONFIG_SQUASHFS_XZ CONFIG_PCNET32 CONFIG_BLK_DEV_PIIX; do
+for need in CONFIG_TUN CONFIG_NETFILTER_XT_TARGET_MARK CONFIG_IP_MULTIPLE_TABLES CONFIG_IP6_NF_MANGLE CONFIG_ASUS_NVRAM_API CONFIG_NET_NS CONFIG_VETH CONFIG_SQUASHFS_XZ CONFIG_PCNET32 CONFIG_BLK_DEV_SD CONFIG_ATA_PIIX; do
     grep -q "^$need=y" "$K/.config" || { echo "::error::test kernel lost $need"; exit 1; }
 done
 m -j"$(nproc)" vmlinux
