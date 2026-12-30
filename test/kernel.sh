@@ -45,6 +45,10 @@ unsigned int gic_present, gic_frequency, gic_irq_base;
 void gic_init(void) { }
 void gic_irq_dispatch(void) { }
 C
+# QEMU's e1000: its PCnet card stops sending now and then ("transmit timed out").
+# Upstream dropped the one feature flag this driver names.
+grep -q 'define NETIF_F_RXFCS' "$K/drivers/net/ethernet/intel/e1000/e1000.h" \
+    || sed -i '0,/^#include/s//#define NETIF_F_RXFCS 0\n#include/' "$K/drivers/net/ethernet/intel/e1000/e1000.h"
 m malta_defconfig > /dev/null
 # Network stack as on the router, modules built in.
 grep -E '^CONFIG_(NET|NETFILTER|NF|IP|IP6|IPV6|INET|INET6|BRIDGE|VLAN|TUN|SQUASHFS|XZ|XFRM|NAT|DNS)[A-Z0-9_]*=' "$router" \
@@ -55,8 +59,8 @@ CONFIG_CPU_LITTLE_ENDIAN=y
 CONFIG_CPU_MIPS32_R2=y
 CONFIG_HZ_250=y
 CONFIG_PREEMPT_NONE=y
-CONFIG_NET_VENDOR_AMD=y
-CONFIG_PCNET32=y
+CONFIG_NET_VENDOR_INTEL=y
+CONFIG_E1000=y
 CONFIG_SCSI=y
 CONFIG_BLK_DEV_SD=y
 CONFIG_ATA=y
@@ -84,7 +88,7 @@ for k in MTD_RALINK RALINK_GPIO; do # MediaTek's own hardware, on by default in 
 done
 sed -i -E 's/^CONFIG_CPU_BIG_ENDIAN=y/# CONFIG_CPU_BIG_ENDIAN is not set/; s/^CONFIG_CPU_MIPS32_R1=y/# CONFIG_CPU_MIPS32_R1 is not set/; s/^CONFIG_HZ_100=y/# CONFIG_HZ_100 is not set/' "$K/.config"
 (yes '' || true) | m oldconfig > "$OUT/oldconfig.log" 2>&1 || true
-for need in CONFIG_TUN CONFIG_NETFILTER_XT_TARGET_MARK CONFIG_IP_MULTIPLE_TABLES CONFIG_IP6_NF_MANGLE CONFIG_ASUS_NVRAM_API CONFIG_NET_NS CONFIG_VETH CONFIG_SQUASHFS_XZ CONFIG_PCNET32 CONFIG_BLK_DEV_SD CONFIG_ATA_PIIX; do
+for need in CONFIG_TUN CONFIG_NETFILTER_XT_TARGET_MARK CONFIG_IP_MULTIPLE_TABLES CONFIG_IP6_NF_MANGLE CONFIG_ASUS_NVRAM_API CONFIG_NET_NS CONFIG_VETH CONFIG_SQUASHFS_XZ CONFIG_E1000 CONFIG_BLK_DEV_SD CONFIG_ATA_PIIX; do
     grep -q "^$need=y" "$K/.config" || { echo "::error::test kernel lost $need"; exit 1; }
 done
 m -j"$(nproc)" vmlinux

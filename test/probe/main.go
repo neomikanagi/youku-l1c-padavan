@@ -77,7 +77,7 @@ func main() {
 		if len(last) > 40 {
 			last = last[len(last)-40:]
 		}
-		fmt.Println("OK", total, "bytes in", time.Since(start).Round(time.Millisecond), last)
+		fmt.Println("OK", total, "bytes in", time.Since(start).Round(time.Millisecond), "ended with", err, last)
 	case "many":
 		n := 0
 		fmt.Sscan(os.Args[3], &n)

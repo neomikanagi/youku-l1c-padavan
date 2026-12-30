@@ -44,7 +44,7 @@ mksquashfs "$D/root" "$D/root.sqsh" -comp xz -b 256K -all-root -noappend -no-xat
 timeout "${QEMU_TIMEOUT:-900}" qemu-system-mipsel -M malta -cpu 24KEc -m 128 -nographic -vga none -no-reboot \
     -kernel "$KERNEL" -append "console=ttyS0 root=/dev/sda ro rootfstype=squashfs init=/test/init panic=1 quiet" \
     -drive file="$D/root.sqsh",format=raw,index=0,media=disk,readonly=off \
-    -netdev user,id=wan,ipv6=off -device pcnet,netdev=wan,romfile= < /dev/null 2>&1 | sed -u 's/\r//g' | tee "$OUT/guest.log" \
+    -netdev user,id=wan,ipv6=off -device e1000,netdev=wan,romfile= < /dev/null 2>&1 | sed -u 's/\r//g' | tee "$OUT/guest.log" \
     | grep --line-buffered -E '^(PASS|FAIL|RESULT|kernel|reality|hysteria2|---)|Kernel panic|Oops' | sed -u '/^RESULT/q' || true
 if ! grep -q '^RESULT failed=0' "$OUT/guest.log"; then
     echo "::error::the emulated router failed its test"
