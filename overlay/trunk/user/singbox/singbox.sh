@@ -92,12 +92,18 @@ rules_on() {
 		# Firewall rebuilt while sing-box is being restarted: keep the traffic stopped.
 		[ -f "$RUN/on" ] || return 1
 	fi
-	modprobe -q iptable_mangle
+	modprobe -q iptable_mangle 2>/dev/null
 	rules_one iptables 4 "$tun" "$PRIVATE4"
-	have_ip6 && modprobe -q ip6table_mangle
+	have_ip6 && modprobe -q ip6table_mangle 2>/dev/null
 	have_ip6 && rules_one ip6tables 6 "$tun" "$PRIVATE6"
 	ip route flush cache 2>/dev/null
 	touch "$RUN/on"
+}
+
+# sing-box adds an IPv6 rule for its device and leaves it behind when it crashes
+drop_own_rule() {
+	[ -n "$1" ] || return
+	while ip -6 rule del oif "$1" 2>/dev/null; do :; done
 }
 
 rules_off() {
@@ -118,6 +124,7 @@ rules_off() {
 		while ip -$v rule del pref $PREF 2>/dev/null; do :; done
 		ip -$v route flush table $TABLE 2>/dev/null
 	done
+	drop_own_rule "$tun"
 	ip route flush cache 2>/dev/null
 }
 
@@ -175,6 +182,8 @@ supervise() {
 	ulimit -n 8192 2>/dev/null
 	export GOGC=50 GOMEMLIMIT="$(awk '/^MemTotal/{print int($2/1024*0.36)}' /proc/meminfo)MiB"
 	rm -f "$RUN/log"; mknod "$RUN/log" p
+	# rc creates it only in builds with OpenVPN
+	[ -c /dev/net/tun ] || { mkdir -p /dev/net; mknod /dev/net/tun c 10 200; }
 	while :; do
 		t0=$(cut -d. -f1 /proc/uptime)
 		logger -t sing-box < "$RUN/log" &
@@ -204,6 +213,7 @@ supervise() {
 			fi
 		fi
 		wait $core
+		drop_own_rule "$tun"
 		if [ $(($(cut -d. -f1 /proc/uptime) - t0)) -lt 60 ]; then fails=$((fails + 1)); else fails=0; fi
 		if [ $fails -ge 5 ]; then
 			undo; rm -f "$PIDFILE"

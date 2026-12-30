@@ -3,16 +3,9 @@
 # nvram driver, web server, rc (firewall, dnsmasq, service control), singbox.sh and
 # sing-box. Missing are the switch, the Wi-Fi and the flash.
 export PATH=/sbin:/usr/sbin:/bin:/usr/bin
-mount -t proc proc /proc
-mount -t sysfs sysfs /sys
-mount -t tmpfs tmpfs /tmp
-mount -t devtmpfs devtmpfs /dev 2>/dev/null
-mkdir -p /tmp/etc /tmp/var/run /tmp/var/log /dev/net
-cp -a /etc/. /tmp/etc/ 2>/dev/null
-mount --bind /tmp/etc /etc 2>/dev/null
-mount --bind /tmp/var /var 2>/dev/null
-[ -c /dev/net/tun ] || mknod /dev/net/tun c 10 200
-mkdir -p /etc/storage/singbox /var/run
+dev_init.sh # the firmware's own: /dev, /etc, /var, default files
+mknod /dev/nvram c 228 0 # rc/init.c, init_nodes()
+[ -c /dev/net/tun ] && echo "kernel made /dev/net/tun"
 echo "admin:x:0:0:root:/:/bin/sh
 nobody:x:99:99:nobody:/:/bin/false" > /etc/passwd
 printf 'root:x:0:\nnobody:x:99:\n' > /etc/group
@@ -30,17 +23,17 @@ client() { ip netns exec client /test/probe "$@"; }
 finish() {
 	[ $FAILED = 0 ] || { echo "--- state"; cat /tmp/sbstate.txt; echo "--- log"; tail -n 40 /tmp/syslog; iptables-save | grep -i sing; ip rule; ip route show table 233; }
 	echo "RESULT failed=$FAILED"
-	sync; reboot -f 2>/dev/null; echo b > /proc/sysrq-trigger; sleep 100
+	sleep 1
+	exit 0 # the kernel gives up without its first process, and QEMU ends
 }
 
 # --- settings: the router's own driver and factory defaults, then what this network needs
-mknod /dev/nvram c 228 0 2>/dev/null
 sh /test/defaults || bad "factory settings"
 nvram set sw_mode=1 set wan_route_x=IP_Routed set http_username=admin set http_passwd=admin set http_access=0 \
 	set lan_ipaddr=192.168.2.1 set lan_netmask=255.255.255.0 set dhcp_enable_x=0 set ip6_service=static6 \
 	set wan_proto=static set wan0_proto=static set wan0_ifname=eth0 set wan0_ifname_t=eth0 set wan0_ipaddr=10.0.2.15 set wan0_dns=10.0.2.2
 expect "nvram works" "0/1" sh -c 'echo $(nvram get singbox_enable)/$(nvram get singbox_dns)'
-mtd_storage.sh fill > /dev/null 2>&1
+[ $FAILED = 0 ] || finish
 echo "nameserver 10.0.2.2" > /etc/resolv.conf
 
 # --- the network: eth0 is the WAN, br0 the LAN, one client in its own namespace
@@ -67,6 +60,8 @@ echo "kernel $(uname -r), $(grep MemTotal /proc/meminfo)"
 expect "direct before start" "path=direct" client http 198.51.100.7:80
 expect "dns before start" "198.51.100.1" client dns 192.168.2.1:53 where.test
 
+[ $FAILED = 0 ] || finish
+
 # --- the web page
 PAGE=http://192.168.2.1/Advanced_Services_SingBox.asp
 apply() { # config key=value...
@@ -91,7 +86,7 @@ expect "and changes nothing" "path=direct" client http 198.51.100.7:80
 run_with() { # name config
 	local n=0
 	apply "$2" singbox_enable=1 singbox_dns=1 singbox_lan_mode=0 singbox_lan_list=
-	expect "the config is saved as typed" "same" sh -c "cmp $2 /etc/storage/singbox/config.json && echo same"
+	expect "the config is saved as typed" "same" sh -c "[ \"\$(md5sum < $2)\" = \"\$(md5sum < /etc/storage/singbox/config.json)\" ] && echo same"
 	while [ $n -lt 150 ] && ! grep -q '运行中' /tmp/sbstate.txt; do sleep 1; n=$((n + 1)); done
 	echo "$1: up after ${n}s: $(cat /tmp/sbstate.txt)"
 	expect "the web page shows it running" "missing []" client page $PAGE '运行中'
@@ -105,6 +100,7 @@ for proto in reality hysteria2; do
 	expect "$proto dns through dnsmasq" "198.51.100.2" client dns 192.168.2.1:53 where.test
 	expect "$proto dns to an outside server is caught" "198.51.100.2" client dns 198.51.100.53:53 where.test
 	expect "$proto 8 MB download" "path=proxy" client http 198.51.100.7:81
+	echo "$proto: $(client http 198.51.100.7:81)"
 	echo "$proto memory: $(grep -E 'VmRSS|VmHWM' /proc/$(pidof sing-box)/status | tr -s '\t ' ' ' | tr '\n' ' ') $(grep MemFree /proc/meminfo)"
 done
 expect "LAN and private addresses stay direct" "path=private" client http 10.0.2.2:8080
@@ -133,5 +129,5 @@ apply /test/hysteria2.json singbox_enable=0
 expect "switched off" "0" nvram get singbox_enable
 expect "direct after stop" "path=direct" client http 198.51.100.7:80
 expect "dns after stop" "198.51.100.1" client dns 192.168.2.1:53 where.test
-expect "no rules left" "left=0" sh -c 'echo left=$( (iptables-save; ip6tables-save; ip rule; ip -6 rule; ip route show table 233) 2>/dev/null | grep -ciE "singbox|singtun|lookup 233|unreachable default")'
+expect "no rules left" "left:." sh -c 'echo "left:$( (iptables-save; ip6tables-save; ip rule; ip -6 rule; ip route show table 233; ip -6 route show table 233) 2>/dev/null | grep -iE "singbox|singtun|lookup 233|unreachable default")."'
 finish
