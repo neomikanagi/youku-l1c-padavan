@@ -5,6 +5,6 @@ all:
 clean:
 
 romfs:
-	$(ROMFSINST) -p +x sing-box /usr/bin/sing-box
+	$(ROMFSINST) -S -p +x sing-box /usr/bin/sing-box
 	$(ROMFSINST) -p +x singbox.sh /usr/bin/singbox.sh
-	$(ROMFSINST) config.json /usr/share/storage/singbox/config.json
+	$(ROMFSINST) -d config.json /usr/share/storage/singbox/config.json

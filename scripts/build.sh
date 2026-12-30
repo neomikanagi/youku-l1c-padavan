@@ -32,4 +32,6 @@ cp "$WORK/sing-box/sing-box.out" "$WORK/src/trunk/user/singbox/sing-box"
 echo "$SB_VER" > "$WORK/singbox.version"
 
 echo "== firmware"
-box -v "$WORK/src:/w" -w /w/trunk l1c-build ./build_firmware.sh
+box -v "$WORK/src:/w" -w /w/trunk l1c-build ./build_firmware.sh 2>&1 | tee "$WORK/firmware.log"
+# Upstream's Makefiles go on when installing one of the programs fails.
+if grep -nE '^make.*\*\*\* .*Error [0-9]+$' "$WORK/firmware.log"; then echo "::error::a step of the firmware build failed"; exit 1; fi

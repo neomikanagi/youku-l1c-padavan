@@ -29,6 +29,7 @@ for f in usr/bin/sing-box usr/bin/singbox.sh usr/share/storage/singbox/config.js
     [ -e "$R/$f" ] || [ -L "$R/$f" ] || fail "$f is missing"
 done
 cmp -s "$TRUNK/user/singbox/sing-box" "$R/usr/bin/sing-box" || fail "sing-box differs from the one built"
+cmp -s "$TRUNK/user/singbox/config.json" "$R/usr/share/storage/singbox/config.json" || fail "the config template was not installed"
 grep -q 'LSB executable, MIPS, MIPS32.*statically linked' <(file "$R/usr/bin/sing-box") || fail "sing-box is not a static MIPS32 LE binary"
 grep -aq "$(cat "$WORK/singbox.version")" "$R/usr/bin/sing-box" || fail "sing-box does not carry its version"
 grep -q '^LANG_CN=' "$R/www/EN.dict" || fail "Chinese is not in the language list"
@@ -39,9 +40,10 @@ for tool in iptables ip6tables ip dnsmasq dropbear curl start-stop-daemon flock 
 done
 mods=$(find "$R/lib/modules" -name '*.ko' -printf '%f\n')
 builtin_or_module() { grep -q "^CONFIG_$1=y" "$k" || grep -qx "$2.ko" <<<"$mods" || fail "neither built in nor a module: $1"; }
-builtin_or_module NETFILTER_XT_TARGET_MARK xt_mark
+builtin_or_module NETFILTER_XT_MARK xt_mark
 builtin_or_module NETFILTER_XT_MATCH_CONNTRACK xt_conntrack
 builtin_or_module NETFILTER_XT_MATCH_MAC xt_mac
+builtin_or_module IP_NF_MANGLE iptable_mangle
 builtin_or_module IP6_NF_MANGLE ip6table_mangle
 [ $rc = 0 ] || exit 1
 
