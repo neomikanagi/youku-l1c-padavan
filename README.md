@@ -6,7 +6,7 @@
 
 ## 刷机
 
-1. 要先有 [Breed](https://breed.hackpascal.net/) 之类的不死引导（MT7620 优酷 L1 / L1c 用的那个），原厂引导不认老毛子固件。
+1. 要先有 [Breed](https://breed.hackpascal.net/) 之类的不死引导，原厂引导不认老毛子固件。Breed 官网里优酷 MT7620 的是 `breed-mt7620-youku-yk1.bin`。
 2. 进 Breed，备份整片闪存；`Factory` 分区里是无线校准和 MAC，丢了找不回。
 3. 发布页下载 `YK-L1c-*.trx`，核对 `SHA256SUMS`。
 4. Breed「固件更新」只勾固件，选这个文件，闪存布局用公版（起点 `0x50000`）。
@@ -67,6 +67,6 @@
 | `dict/` | 中文界面 |
 | `scripts/build.sh` | 编译，只需要 Docker：`bash scripts/build.sh work` |
 | `scripts/verify.sh` | 检查大小、分区表和内容，不合格不发布 |
-| `scripts/emulate.sh`、`test/` | QEMU 验证：同版本内核、128 MB 内存、固件自己的程序，从一台局域网设备测代理 |
+| `scripts/emulate.sh`、`test/` | QEMU 验证：同版本内核、128 MB 内存、固件自己的程序（网页、防火墙、dnsmasq、sing-box），从一台局域网设备登录网页填配置、测代理、测断流和恢复 |
 
-编译停在 `patches` 说明上游改了同一处；停在 `config/overrides` 说明选项改名；停在 QEMU 验证，日志在构建附件 `logs` 里。
+编译停在 `patches` 说明上游改了同一处；停在 `config/overrides` 说明选项改名；停在大小检查，说明 sing-box 又长大了（现在余 0.4 MB），在 `config/overrides` 里再关一两项，先关 `IPERF3`；停在 QEMU 验证，日志在构建附件 `logs` 里。
