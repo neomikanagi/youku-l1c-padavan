@@ -45,11 +45,38 @@ unsigned int gic_present, gic_frequency, gic_irq_base;
 void gic_init(void) { }
 void gic_irq_dispatch(void) { }
 C
+# QEMU 10 sometimes loses an interrupt between the board's controller and the CPU: the
+# controller shows it pending and unmasked, the CPU's Cause register does not have it, and the
+# network stands still until some other device interrupts. Writing the controller's mask makes
+# QEMU raise the line again.
+grep -q kickpic "$K/arch/mips/mti-malta/Makefile" || echo 'obj-y += kickpic.o' >> "$K/arch/mips/mti-malta/Makefile"
+cat > "$K/arch/mips/mti-malta/kickpic.c" <<'C'
+#include <linux/init.h>
+#include <linux/jiffies.h>
+#include <linux/timer.h>
+#include <asm/i8259.h>
+#include <asm/io.h>
+static void kick(unsigned long unused);
+static DEFINE_TIMER(timer, kick, 0, 0);
+static void kick(unsigned long unused)
+{
+	unsigned long flags;
+	raw_spin_lock_irqsave(&i8259A_lock, flags);
+	outb(inb(PIC_MASTER_IMR), PIC_MASTER_IMR);
+	raw_spin_unlock_irqrestore(&i8259A_lock, flags);
+	mod_timer(&timer, jiffies + HZ / 20);
+}
+static int __init kick_init(void)
+{
+	kick(0);
+	return 0;
+}
+late_initcall(kick_init);
+C
 # Upstream dropped the one feature flag the e1000 driver names.
 grep -q 'define NETIF_F_RXFCS' "$K/drivers/net/ethernet/intel/e1000/e1000.h" \
     || sed -i '0,/^#include/s//#define NETIF_F_RXFCS 0\n#include/' "$K/drivers/net/ethernet/intel/e1000/e1000.h"
-# A real Malta's boot loader makes the PCI interrupts level-triggered. QEMU has none, and with
-# edge triggering the network card now and then loses its interrupt and stops for half a minute.
+# A real Malta's boot loader makes the PCI interrupts level-triggered, as the drivers expect.
 F="$K/arch/mips/pci/fixup-malta.c"
 grep -q 0x4d0 "$F" || sed -i '0,/^\t\/\* Done by YAMON 2.00 onwards \*\//s||\tfor (i = PCIA; i <= PCIA + 3; i++)\n\t\tif (pci_irq[i])\n\t\t\toutb(inb(0x4d0 + pci_irq[i] / 8) \| 1 << (pci_irq[i] % 8), 0x4d0 + pci_irq[i] / 8);\n\n&|' "$F"
 grep -q 0x4d0 "$F"
@@ -86,7 +113,8 @@ while IFS='=' read -r k v; do
     sed -i -E "/^(# )?$k(=| is not set)/d" "$K/.config"
     echo "$k=$v" >> "$K/.config"
 done < "$OUT/router-net"
-for k in MTD_RALINK RALINK_GPIO; do # MediaTek's own hardware, on by default in this tree
+# MediaTek's own hardware, on by default in this tree; and like the router, no tickless idle.
+for k in MTD_RALINK RALINK_GPIO NO_HZ; do
     sed -i "/^CONFIG_$k=/d" "$K/.config"
     echo "# CONFIG_$k is not set" >> "$K/.config"
 done

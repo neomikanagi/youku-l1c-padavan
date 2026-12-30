@@ -58,7 +58,7 @@
 | VLESS + Reality，不用 Vision，开 `multiplex` | 54 ms | 6.6 s |
 | VLESS + Reality + Vision（模板） | 127 ms | 6.6 s |
 
-看网页连接多，Hysteria 2 更顺；下载大文件，Reality 更快。Reality 每条连接都要单独握手，同时开 150 条会大量超时，Hysteria 2 没事。`multiplex` 要服务端也是 sing-box 并开启。两样都占便宜的是 Shadowsocks，但它容易被识别。
+看网页连接多，Hysteria 2 更顺；下载大文件，Reality 更快。Reality 每条连接都要单独握手，同时开 30 条没问题，150 条会有一部分来不及握手，Hysteria 2 没事。`multiplex` 要服务端也是 sing-box 并开启。两样都占便宜的是 Shadowsocks，但它容易被识别。
 
 ## 和上游的区别
 
@@ -71,6 +71,7 @@
 | 路径 | 内容 |
 |---|---|
 | `patches/` | 对上游源码的改动 |
+| `scripts/build-singbox.sh` | 裁剪 sing-box，并放宽它的一个 300 毫秒写期限：这颗 CPU 忙时赶不上，Reality + Vision 的连接会随机断 |
 | `overlay/` | 新增文件：sing-box 服务脚本、配置模板、网页 |
 | `config/` | 功能取舍 |
 | `dict/` | 中文界面 |
