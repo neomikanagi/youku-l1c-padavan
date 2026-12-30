@@ -45,10 +45,14 @@ unsigned int gic_present, gic_frequency, gic_irq_base;
 void gic_init(void) { }
 void gic_irq_dispatch(void) { }
 C
-# QEMU's e1000: its PCnet card stops sending now and then ("transmit timed out").
-# Upstream dropped the one feature flag this driver names.
+# Upstream dropped the one feature flag the e1000 driver names.
 grep -q 'define NETIF_F_RXFCS' "$K/drivers/net/ethernet/intel/e1000/e1000.h" \
     || sed -i '0,/^#include/s//#define NETIF_F_RXFCS 0\n#include/' "$K/drivers/net/ethernet/intel/e1000/e1000.h"
+# A real Malta's boot loader makes the PCI interrupts level-triggered. QEMU has none, and with
+# edge triggering the network card now and then loses its interrupt and stops for half a minute.
+F="$K/arch/mips/pci/fixup-malta.c"
+grep -q 0x4d0 "$F" || sed -i '0,/^\t\/\* Done by YAMON 2.00 onwards \*\//s||\tfor (i = PCIA; i <= PCIA + 3; i++)\n\t\tif (pci_irq[i])\n\t\t\toutb(inb(0x4d0 + pci_irq[i] / 8) \| 1 << (pci_irq[i] % 8), 0x4d0 + pci_irq[i] / 8);\n\n&|' "$F"
+grep -q 0x4d0 "$F"
 m malta_defconfig > /dev/null
 # Network stack as on the router, modules built in.
 grep -E '^CONFIG_(NET|NETFILTER|NF|IP|IP6|IPV6|INET|INET6|BRIDGE|VLAN|TUN|SQUASHFS|XZ|XFRM|NAT|DNS)[A-Z0-9_]*=' "$router" \
