@@ -1,0 +1,421 @@
+diff --git a/trunk/user/Makefile b/trunk/user/Makefile
+index d58754b27..f24a4d963 100644
+--- a/trunk/user/Makefile
++++ b/trunk/user/Makefile
+@@ -145,6 +145,7 @@ ifneq (,$(filter y,$(CONFIG_FIRMWARE_INCLUDE_ZAPRET) $(CONFIG_FIRMWARE_INCLUDE_Z
+ dir_y						+= zapret
+ endif
+ 
++dir_$(CONFIG_FIRMWARE_INCLUDE_SINGBOX)		+= singbox
+ dir_$(SHADOWSOCKS_ENABLED)			+= shadowsocks
+ dir_$(CONFIG_FIRMWARE_INCLUDE_ZEROTIER)		+= zerotier
+ dir_$(CONFIG_FIRMWARE_INCLUDE_REDSOCKS2)	+= redsocks
+diff --git a/trunk/user/httpd/common.h b/trunk/user/httpd/common.h
+index b1c23215b..a4b340352 100644
+--- a/trunk/user/httpd/common.h
++++ b/trunk/user/httpd/common.h
+@@ -97,6 +97,7 @@ typedef u_int8_t u8;
+ #define EVM_RELOAD_TOR			(1ULL << 52)
+ #define EVM_FLUSH_IPSET_DHCPD		(1ULL << 53)
+ #define EVM_RESTART_IPSET		(1ULL << 54)
++#define EVM_RESTART_SINGBOX		(1ULL << 55)
+ 
+ #define EVM_RELOAD_FIREWALL		(1ULL << 60)
+ #define EVM_RESTART_REBOOT		(1ULL << 62)
+@@ -153,6 +154,7 @@ typedef u_int8_t u8;
+ #define EVT_RESTART_TRMD		3
+ #define EVT_RESTART_ARIA		3
+ #define EVT_RESTART_ZAPRET		1
++#define EVT_RESTART_SINGBOX		2
+ #define EVT_RESTART_DOH			1
+ #define EVT_RESTART_STUBBY		1
+ #define EVT_RESTART_TOR			2
+diff --git a/trunk/user/httpd/httpd.c b/trunk/user/httpd/httpd.c
+index 13053290a..87568ef55 100644
+--- a/trunk/user/httpd/httpd.c
++++ b/trunk/user/httpd/httpd.c
+@@ -146,8 +146,8 @@ const struct language_table language_tables[] = {
+ 	{"cs", "CZ"},
+ 	{"pl-pl", "PL"},
+ 	{"pl", "PL"},
+-	{"zh-tw", "TW"},
+-	{"zh", "TW"},
++	{"zh-tw", "CN"},
++	{"zh", "CN"},
+ 	{"zh-hk", "CN"},
+ 	{"zh-cn", "CN"},
+ 	{"ms", "MS"},
+diff --git a/trunk/user/httpd/httpd.h b/trunk/user/httpd/httpd.h
+index 19a7ff7e5..2f89e39f4 100644
+--- a/trunk/user/httpd/httpd.h
++++ b/trunk/user/httpd/httpd.h
+@@ -36,6 +36,7 @@
+ #define STORAGE_TORCONF_DIR	"/etc/storage/tor"
+ #define STORAGE_PRIVOXY_DIR	"/etc/storage/privoxy"
+ #define STORAGE_ZAPRET_DIR	"/etc/storage/zapret"
++#define STORAGE_SINGBOX_DIR	"/etc/storage/singbox"
+ #define STORAGE_STUBBY_DIR	"/etc/storage/stubby"
+ #define STORAGE_IPSET_DIR	"/etc/storage/ipset"
+ 
+diff --git a/trunk/user/httpd/variables.c b/trunk/user/httpd/variables.c
+index 1d8f68f85..f8c336ab9 100644
+--- a/trunk/user/httpd/variables.c
++++ b/trunk/user/httpd/variables.c
+@@ -580,6 +580,13 @@
+ 			{"zapretc.ipset.list", "File", NULL, FALSE},
+ 			{"zapretc.ipset-exclude.list", "File", NULL, EVM_RESTART_ZAPRET},
+ #endif
++#if defined(APP_SINGBOX)
++			{"singbox_enable", "", NULL, EVM_RESTART_SINGBOX},
++			{"singbox_dns", "", NULL, EVM_RESTART_SINGBOX},
++			{"singbox_lan_mode", "", NULL, EVM_RESTART_SINGBOX},
++			{"singbox_lan_list", "", NULL, EVM_RESTART_SINGBOX},
++			{"singbox.config.json", "File", NULL, EVM_RESTART_SINGBOX},
++#endif
+ #if defined(APP_TOR)
+ 			{"tor_enable", "", NULL, EVM_RESTART_TOR|EVM_RESTART_DHCPD},
+ 			{"torconf.torrc", "File", NULL, EVM_RELOAD_TOR|EVM_BLOCK_UNSAFE},
+@@ -1058,6 +1065,9 @@
+ #if defined(APP_ZAPRET)
+ 		{EVM_RESTART_ZAPRET,		EVT_RESTART_ZAPRET,		RCN_RESTART_ZAPRET,	EVM_RESTART_FIREWALL},
+ #endif
++#if defined(APP_SINGBOX)
++		{EVM_RESTART_SINGBOX,		EVT_RESTART_SINGBOX,		RCN_RESTART_SINGBOX,	0},
++#endif
+ #if defined(APP_TOR)
+ 		{EVM_RESTART_TOR,		EVT_RESTART_TOR,		RCN_RESTART_TOR,	EVM_RESTART_FIREWALL|EVM_RELOAD_TOR|EVM_UPDATE_TOR},
+ 		{EVM_RELOAD_TOR,		EVT_RELOAD_TOR,			RCN_RELOAD_TOR,		0},
+diff --git a/trunk/user/httpd/web_ex.c b/trunk/user/httpd/web_ex.c
+index 11c0835cd..4c985bd53 100644
+--- a/trunk/user/httpd/web_ex.c
++++ b/trunk/user/httpd/web_ex.c
+@@ -727,6 +727,8 @@ ej_dump(int eid, webs_t wp, int argc, char **argv)
+ 		snprintf(filename, sizeof(filename), "%s/%s", STORAGE_TORCONF_DIR, file+8);
+ 	else if (strncmp(file, "zapretc.", 8)==0)
+ 		snprintf(filename, sizeof(filename), "%s/%s", STORAGE_ZAPRET_DIR, file+8);
++	else if (strncmp(file, "singbox.", 8)==0)
++		snprintf(filename, sizeof(filename), "%s/%s", STORAGE_SINGBOX_DIR, file+8);
+ 	else if (strncmp(file, "privoxy.", 8)==0)
+ 		snprintf(filename, sizeof(filename), "%s/%s", STORAGE_PRIVOXY_DIR, file+8);
+ 	else if (strncmp(file, "ipsetes.", 8)==0)
+@@ -951,6 +953,14 @@ validate_asp_apply(webs_t wp, int sid)
+ 				}
+ 			}
+ #endif
++#if defined(APP_SINGBOX)
++			else if (!strncmp(v->name, "singbox.", 8)) {
++				if (write_textarea_to_file(value, STORAGE_SINGBOX_DIR, file_name)) {
++					restart_needed_bits |= event_mask;
++					need_mtd_write = 1;
++				}
++			}
++#endif
+ #if defined(APP_TOR)
+ 			else if (!strncmp(v->name, "torconf.", 8)) {
+ 				if (write_textarea_to_file(value, STORAGE_TORCONF_DIR, file_name)) {
+@@ -2294,6 +2304,11 @@ ej_firmware_caps_hook(int eid, webs_t wp, int argc, char **argv)
+ #else
+ 	int found_app_dnscrypt = 0;
+ #endif
++#if defined(APP_SINGBOX)
++	int found_app_singbox = 1;
++#else
++	int found_app_singbox = 0;
++#endif
+ #if defined(APP_ZAPRET)
+ 	int found_app_zapret = 1;
+ #else
+@@ -2473,6 +2488,7 @@ ej_firmware_caps_hook(int eid, webs_t wp, int argc, char **argv)
+ 		"function found_app_quic() { return %d;}\n"
+ 		"function found_app_stubby() { return %d;}\n"
+ 		"function found_app_zapret() { return %d;}\n"
++		"function found_app_singbox() { return %d;}\n"
+ 		"function found_app_tor() { return %d;}\n"
+ 		"function found_app_privoxy() { return %d;}\n"
+ 		"function found_app_dnscrypt() { return %d;}\n"
+@@ -2500,6 +2516,7 @@ ej_firmware_caps_hook(int eid, webs_t wp, int argc, char **argv)
+ 		found_app_quic,
+ 		found_app_stubby,
+ 		found_app_zapret,
++		found_app_singbox,
+ 		found_app_tor,
+ 		found_app_privoxy,
+ 		found_app_dnscrypt,
+diff --git a/trunk/user/rc/Makefile b/trunk/user/rc/Makefile
+index 1ffc4374b..7a86053ab 100644
+--- a/trunk/user/rc/Makefile
++++ b/trunk/user/rc/Makefile
+@@ -91,6 +91,7 @@ romfs:
+ 	cd $(INSTALLDIR)/sbin && ln -sf rc ntpc_updated
+ 	cd $(INSTALLDIR)/sbin && ln -sf rc ntpc_syncnow
+ 	cd $(INSTALLDIR)/sbin && ln -sf rc restart_zapret
++	cd $(INSTALLDIR)/sbin && ln -sf rc restart_singbox
+ 	cd $(INSTALLDIR)/sbin && ln -sf rc start_ddns
+ 	cd $(INSTALLDIR)/sbin && ln -sf rc update_resolvconf
+ 	cd $(INSTALLDIR)/sbin && ln -sf rc restart_ipset
+diff --git a/trunk/user/rc/firewall_ex.c b/trunk/user/rc/firewall_ex.c
+index efd5c0f11..ae188ddb2 100644
+--- a/trunk/user/rc/firewall_ex.c
++++ b/trunk/user/rc/firewall_ex.c
+@@ -2194,6 +2194,9 @@ restore_app_rules(void)
+ #if defined(APP_ZAPRET)
+ 	reload_zapret();
+ #endif
++#if defined(APP_SINGBOX)
++	reload_singbox();
++#endif
+ #if defined(APP_WIREGUARD)
+ 	update_wireguard_client();
+ #endif
+diff --git a/trunk/user/rc/rc.c b/trunk/user/rc/rc.c
+index 3fb6016e8..b4060aa98 100644
+--- a/trunk/user/rc/rc.c
++++ b/trunk/user/rc/rc.c
+@@ -1279,6 +1279,12 @@ handle_notifications(void)
+ 			restart_zapret();
+ 		}
+ #endif
++#if defined(APP_SINGBOX)
++		else if (strcmp(entry->d_name, RCN_RESTART_SINGBOX) == 0)
++		{
++			restart_singbox();
++		}
++#endif
+ #if defined (SUPPORT_IPSET)
+ 		else if (strcmp(entry->d_name, RCN_RESTART_IPSET) == 0)
+ 		{
+@@ -1799,6 +1805,11 @@ main(int argc, char **argv)
+ 		restart_zapret();
+ 	}
+ #endif
++#if defined(APP_SINGBOX)
++	else if (!strcmp(base, RCN_RESTART_SINGBOX)) {
++		restart_singbox();
++	}
++#endif
+ #if defined(SUPPORT_IPSET)
+ 	else if (!strcmp(base, RCN_RESTART_IPSET)) {
+ 		notify_rc(RCN_RESTART_IPSET);
+diff --git a/trunk/user/rc/rc.h b/trunk/user/rc/rc.h
+index a250fc878..3bf131ee8 100644
+--- a/trunk/user/rc/rc.h
++++ b/trunk/user/rc/rc.h
+@@ -550,6 +550,12 @@ void start_zapret(void);
+ void restart_zapret(void);
+ void reload_zapret(void);
+ #endif
++#if defined(APP_SINGBOX)
++void stop_singbox(void);
++void start_singbox(void);
++void restart_singbox(void);
++void reload_singbox(void);
++#endif
+ #if defined(APP_TOR)
+ int is_tor_run(void);
+ void stop_tor(void);
+diff --git a/trunk/user/rc/services.c b/trunk/user/rc/services.c
+index 10dde75fb..79d1ac2b0 100644
+--- a/trunk/user/rc/services.c
++++ b/trunk/user/rc/services.c
+@@ -365,6 +365,27 @@ void reload_zapret(void){
+ }
+ #endif
+ 
++#if defined(APP_SINGBOX)
++void stop_singbox(void){
++	eval("/usr/bin/singbox.sh", "stop");
++}
++
++void start_singbox(void){
++	if (!get_ap_mode() && nvram_get_int("singbox_enable") == 1)
++		eval("/usr/bin/singbox.sh", "start");
++}
++
++void restart_singbox(void){
++	stop_singbox();
++	start_singbox();
++}
++
++void reload_singbox(void){
++	if (!get_ap_mode() && nvram_get_int("singbox_enable") == 1)
++		eval("/usr/bin/singbox.sh", "reload");
++}
++#endif
++
+ #if defined (SUPPORT_IPSET)
+ int is_ipset_run(void){
+ 	if (pids("ipset"))
+@@ -691,6 +712,9 @@ start_services_once(int is_ap_mode)
+ #if defined(APP_ZAPRET)
+ 		start_zapret();
+ #endif
++#if defined(APP_SINGBOX)
++		start_singbox();
++#endif
+ #if defined(APP_PRIVOXY)
+ 		start_privoxy();
+ #endif
+@@ -755,6 +779,9 @@ stop_services(int stopall)
+ #endif
+ #if defined(APP_ZAPRET)
+ 	stop_zapret();
++#endif
++#if defined(APP_SINGBOX)
++	stop_singbox();
+ #endif
+ 	stop_networkmap();
+ 	stop_lltd();
+diff --git a/trunk/user/rc/services_ex.c b/trunk/user/rc/services_ex.c
+index 35dd5130a..ba852bd21 100644
+--- a/trunk/user/rc/services_ex.c
++++ b/trunk/user/rc/services_ex.c
+@@ -406,6 +406,14 @@ start_dns_dhcpd(int is_ap_mode)
+ 			}
+ 		}
+ #endif
++#if defined(APP_SINGBOX)
++		/* singbox.sh creates this file once sing-box answers DNS, and removes it when it stops */
++		if (check_if_file_exist("/var/run/singbox.dns"))
++		{
++			fprintf(fp, "server=127.0.0.1#%d\n", 5335);
++			no_resolv = 1;
++		}
++#endif
+ #if defined(APP_TOR)
+ 		if (nvram_match("tor_enable", "1"))
+ 		{
+diff --git a/trunk/user/scripts/mtd_storage.sh b/trunk/user/scripts/mtd_storage.sh
+index f491b268f..7c0c93482 100755
+--- a/trunk/user/scripts/mtd_storage.sh
++++ b/trunk/user/scripts/mtd_storage.sh
+@@ -324,6 +324,12 @@ func_fill()
+ 		cp_default "$dir_tor/remote_network.list" 644
+ 	fi
+ 
++	# create sing-box config
++	if [ -x /usr/bin/sing-box ]; then
++		[ ! -d "$dir_storage/singbox" ] && mkdir -p -m 700 "$dir_storage/singbox"
++		cp_default "$dir_storage/singbox/config.json" 600
++	fi
++
+ 	# create zapret files
+ 	if [ -x "/usr/bin/zapret.sh" ]; then
+ 		/usr/bin/zapret.sh >/dev/null
+diff --git a/trunk/user/shared/cflags.mk b/trunk/user/shared/cflags.mk
+index 07730679c..9028dd70c 100644
+--- a/trunk/user/shared/cflags.mk
++++ b/trunk/user/shared/cflags.mk
+@@ -222,6 +222,10 @@ ifneq (,$(filter y,$(CONFIG_FIRMWARE_INCLUDE_ZAPRET) \
+ CFLAGS += -DAPP_ZAPRET
+ endif
+ 
++ifeq ($(CONFIG_FIRMWARE_INCLUDE_SINGBOX),y)
++CFLAGS += -DAPP_SINGBOX
++endif
++
+ ifeq ($(CONFIG_FIRMWARE_INCLUDE_TOR),y)
+ CFLAGS += -DAPP_TOR
+ endif
+diff --git a/trunk/user/shared/defaults.c b/trunk/user/shared/defaults.c
+index 82acdb156..92533a01d 100644
+--- a/trunk/user/shared/defaults.c
++++ b/trunk/user/shared/defaults.c
+@@ -645,6 +645,12 @@ struct nvram_pair router_defaults[] = {
+ 	{ "zapret_clients_allowed", "" },
+ 	{ "zapret_ipset_exclude", "" },
+ #endif
++#if defined (APP_SINGBOX)
++	{ "singbox_enable", "0" },
++	{ "singbox_dns", "1" },
++	{ "singbox_lan_mode", "0" }, // 0 - every LAN device, 1 - only the listed, 2 - all but the listed
++	{ "singbox_lan_list", "" },
++#endif
+ #if defined (APP_TOR)
+ 	{ "tor_enable", "0" },
+ 	{ "tor_proxy_mode", "0" }, // transparent proxy: 0 - disabled, 1 - redirect allowed, 2 - redirect all
+diff --git a/trunk/user/shared/notify_rc.h b/trunk/user/shared/notify_rc.h
+index d1f72a69a..0d6e3e53a 100644
+--- a/trunk/user/shared/notify_rc.h
++++ b/trunk/user/shared/notify_rc.h
+@@ -48,6 +48,7 @@
+ #define RCN_RESTART_DOH			"restart_doh"
+ #define RCN_RESTART_STUBBY		"restart_stubby"
+ #define RCN_RESTART_ZAPRET		"restart_zapret"
++#define RCN_RESTART_SINGBOX		"restart_singbox"
+ #define RCN_RESTART_TOR			"restart_tor"
+ #define RCN_RELOAD_TOR			"reload_tor"
+ #define RCN_UPDATE_TOR			"update_tor"
+diff --git a/trunk/user/www/Makefile b/trunk/user/www/Makefile
+index 9a014853a..459c3dfdd 100644
+--- a/trunk/user/www/Makefile
++++ b/trunk/user/www/Makefile
+@@ -51,6 +51,10 @@ ifeq ($(CONFIG_FIRMWARE_INCLUDE_LANG_BR),y)
+ 	echo "LANG_BR=Brazil" >> $(ROMFS_DIR)/www/EN.header
+ 	cp dict/BR.dict $(ROMFS_DIR)/www
+ endif
++ifeq ($(CONFIG_FIRMWARE_INCLUDE_LANG_CN),y)
++	echo "LANG_CN=简体中文" >> $(ROMFS_DIR)/www/EN.header
++	cp dict/CN.dict $(ROMFS_DIR)/www
++endif
+ ifeq ($(CONFIG_FIRMWARE_INCLUDE_LANG_CZ),y)
+ 	echo "LANG_CZ=Česky" >> $(ROMFS_DIR)/www/EN.header
+ 	cp dict/CZ.dict $(ROMFS_DIR)/www
+@@ -163,6 +167,9 @@ ifeq (,$(filter y,$(CONFIG_FIRMWARE_INCLUDE_ZAPRET) \
+ 		$(CONFIG_FIRMWARE_INCLUDE_ZAPRET2)))
+ 	rm -f $(INSTALLDIR)/www/Advanced_Services_Zapret.asp
+ endif
++ifneq ($(CONFIG_FIRMWARE_INCLUDE_SINGBOX),y)
++	rm -f $(INSTALLDIR)/www/Advanced_Services_SingBox.asp
++endif
+ ifneq ($(CONFIG_FIRMWARE_INCLUDE_IPSET),y)
+ 	rm -f $(INSTALLDIR)/www/Advanced_Services_IPSet.asp
+ endif
+diff --git a/trunk/user/www/dict/EN.footer b/trunk/user/www/dict/EN.footer
+index 4d959f44c..995d61013 100644
+--- a/trunk/user/www/dict/EN.footer
++++ b/trunk/user/www/dict/EN.footer
+@@ -1825,7 +1825,7 @@ Services_Menu_4=DNS-over-TLS
+ Services_Menu_5=Zapret
+ Services_Menu_6=Proxy
+ Services_Menu_7=IPSet
+-Services_Menu_8=
++Services_Menu_8=sing-box
+ Service_DoT_Info=DNS-over-TLS (DoT) is a security protocol that encrypts domain name requests between a router and a DNS server using a secure TLS connection.
+ Service_Stubby_Desc=Stubby is a confidential DNS query service (DNS-over-TLS technology).<br/><br/>This protocol encrypts DNS requests and wraps them through the TLS protocol.
+ Service_Stubby_DNSList_Help=Add several DNS servers, up to a maximum of four.
+@@ -1870,3 +1870,13 @@ period_days=days
+ period_week=week
+ period_weeks=weeks
+ Service_Proxy_Info=A proxy server is an intermediate server in computer networks acting as an intermediary between a client application and a target internet resource. It enables traffic management, hiding the client's IP address, and performing data caching or filtering.
++SingBox_Info=Sends the traffic of LAN devices through sing-box with a TUN device. Replace the server in config.json with yours, turn the switch on and apply. Starting takes about half a minute; reload this page for the state.
++SingBox_Status=State
++SingBox_Enable=Enable sing-box?
++SingBox_DNS=Let sing-box answer DNS?
++SingBox_LanMode=Which devices
++SingBox_LanMode_0=All LAN devices
++SingBox_LanMode_1=Only the listed devices
++SingBox_LanMode_2=All but the listed devices
++SingBox_LanList=Devices (IP, network or MAC, separated by spaces)
++SingBox_BadJSON=This does not look like valid JSON. Save it anyway?
+diff --git a/trunk/user/www/n56u_ribbon_fixed/state.js b/trunk/user/www/n56u_ribbon_fixed/state.js
+index bab6dcd26..b6a5e7eef 100644
+--- a/trunk/user/www/n56u_ribbon_fixed/state.js
++++ b/trunk/user/www/n56u_ribbon_fixed/state.js
+@@ -415,7 +415,7 @@ tablink[3] = new Array("", "Advanced_WAN_Content.asp", "Advanced_IPv6_Content.as
+ tablink[4] = new Array("", "Advanced_BasicFirewall_Content.asp", "Advanced_Netfilter_Content.asp", "Advanced_URLFilter_Content.asp", "Advanced_MACFilter_Content.asp", "Advanced_Firewall_Content.asp");
+ tablink[5] = new Array("", "Advanced_AiDisk_others.asp", "Advanced_AiDisk_samba.asp", "Advanced_AiDisk_ftp.asp", "Advanced_Modem_others.asp", "Advanced_Printer_others.asp");
+ 
+-tablink[6] = new Array("", "Advanced_Services_Content.asp", "Advanced_Services_DNSCrypt.asp", "Advanced_Services_DoH.asp", "Advanced_Services_DoT.asp", "Advanced_Services_Zapret.asp", "Advanced_Services_Proxy.asp", "Advanced_Services_IPSet.asp", "Advanced_Services_Service8.asp");
++tablink[6] = new Array("", "Advanced_Services_Content.asp", "Advanced_Services_DNSCrypt.asp", "Advanced_Services_DoH.asp", "Advanced_Services_DoT.asp", "Advanced_Services_Zapret.asp", "Advanced_Services_Proxy.asp", "Advanced_Services_IPSet.asp", "Advanced_Services_SingBox.asp");
+ 
+ tablink[7] = new Array("", "Advanced_System_Content.asp", "Advanced_OperationMode_Content.asp", "Advanced_FirmwareUpgrade_Content.asp", "Advanced_SettingBackup_Content.asp", "Advanced_Console_Content.asp");
+ tablink[8] = new Array("", "Advanced_Tweaks_Content.asp", "Advanced_Scripts_Content.asp", "Advanced_InetDetect_Content.asp");
+@@ -431,7 +431,7 @@ menuL1_title = new Array("", "<#menu1#>", "<#menu3#>", "<#menu2#>", "<#menu6#>",
+ menuL1_link = new Array("", "index.asp", "aidisk.asp", "vpnsrv.asp", "vpncli.asp", "Main_TrafficMonitor_realtime.asp", "Advanced_System_Info.asp", "as.asp");
+ menuL1_icon = new Array("", "icon-home", "icon-hdd", "icon-retweet", "icon-globe", "icon-tasks", "icon-random", "icon-wrench");
+ 
+-const srv_checks = [found_app_dnscrypt, found_app_doh, found_app_stubby, found_app_zapret, () => found_app_tor() || found_app_privoxy(), found_support_ipset];
++const srv_checks = [found_app_dnscrypt, found_app_doh, found_app_stubby, found_app_zapret, () => found_app_tor() || found_app_privoxy(), found_support_ipset, found_app_singbox];
+ 
+ function show_menu(L1, L2, L3){
+ 	var i;

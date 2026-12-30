@@ -1,0 +1,103 @@
+name: Build YK-L1c firmware
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "10 2 1 * *"
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build.yml'
+      - 'Dockerfile'
+      - 'config/**'
+      - 'dict/**'
+      - 'overlay/**'
+      - 'patches/**'
+      - 'scripts/**'
+      - 'test/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: l1c
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      TZ: Asia/Tokyo
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Offline checks
+        run: |
+          shellcheck -x -S warning -s bash scripts/*.sh test/run.sh test/kernel.sh
+          shellcheck -s dash -S warning -e SC3043,SC2046,SC2155 overlay/trunk/user/singbox/singbox.sh test/guest-init.sh
+      - name: Fetch the sources
+        id: src
+        run: |
+          mkdir -p work
+          bash scripts/prepare.sh work/src
+          key=$(git -C work/src rev-parse HEAD:toolchain HEAD:trunk/libc HEAD:trunk/configs/boards/uclibc-mipsel.config HEAD:trunk/linux-3.4.x | cat - Dockerfile | sha256sum | cut -c1-16)
+          echo "toolchain=$key" >> "$GITHUB_OUTPUT"
+      - name: Toolchain from an earlier build
+        id: toolchain
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: work/src/toolchain/out
+          key: toolchain-${{ steps.src.outputs.toolchain }}
+      - name: Compile
+        run: |
+          if ! bash scripts/build.sh work > build.log 2>&1; then
+            grep -nE '\*\*\*|error:|not found' build.log | tail -30
+            tail -n 120 build.log
+            exit 1
+          fi
+      # Saved here and not at the end, so a failure further down does not cost the hour again.
+      - name: Keep the toolchain
+        if: always() && steps.toolchain.outputs.cache-hit != 'true' && hashFiles('work/src/toolchain/out/bin/mipsel-linux-uclibc-g++') != ''
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: work/src/toolchain/out
+          key: toolchain-${{ steps.src.outputs.toolchain }}
+      - name: Verify the image
+        run: |
+          bash scripts/verify.sh work dist
+          sha=$(git -C work/src rev-parse HEAD)
+          sb=$(cat work/singbox.version)
+          {
+            echo "UPSTREAM_SHA=$sha"
+            echo "UPSTREAM_DATE=$(git -C work/src log -1 --format=%cs)"
+            echo "SINGBOX=$sb"
+            echo "RELEASE_TAG=l1c-$(date +%Y%m%d)-${sha:0:7}-sb$sb"
+          } >> "$GITHUB_ENV"
+      - name: Run it as a router in QEMU
+        run: bash scripts/emulate.sh work
+      - name: Publish release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          files: dist/*
+          body: |
+            老毛子 [padavan-ng](https://github.com/nilabsent/padavan-ng) `${{ env.UPSTREAM_SHA }}`（${{ env.UPSTREAM_DATE }}）+ sing-box ${{ env.SINGBOX }}。
+
+            只能刷优酷 YK-L1c（MT7620A，16 MB 闪存），不能刷 32 MB 的 YK-L1。代理功能已在 QEMU 里用同版本内核跑通，未经真机验证。刷机前先备份整片闪存，至少备份 `Factory` 分区。
+      - name: Prune old releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,createdAt \
+            -q '[.[] | select(.tagName | startswith("l1c-"))] | sort_by(.createdAt) | reverse | .[6:] | .[].tagName' \
+            | while read -r tag; do gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag; done
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: logs
+          path: |
+            build.log
+            work/emu/*.log
+          if-no-files-found: ignore
+          retention-days: 7

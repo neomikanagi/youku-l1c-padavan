@@ -1,0 +1,28 @@
+{
+  "log": { "level": "warn" },
+  "dns": { "servers": [ { "type": "udp", "tag": "d", "server": "127.0.0.1", "server_port": 5301 } ] },
+  "inbounds": [
+    {
+      "type": "vless", "tag": "reality", "listen": "0.0.0.0", "listen_port": 8443,
+      "users": [ { "uuid": "@UUID@", "flow": "xtls-rprx-vision" } ],
+      "tls": {
+        "enabled": true, "server_name": "www.example.com",
+        "reality": { "enabled": true, "handshake": { "server": "127.0.0.1", "server_port": 9443 }, "private_key": "@PRIVATE@", "short_id": [ "0123abcd" ] }
+      }
+    },
+    {
+      "type": "hysteria2", "tag": "hy2", "listen": "0.0.0.0", "listen_port": 8444,
+      "users": [ { "password": "test" } ],
+      "tls": { "enabled": true, "server_name": "www.example.com", "certificate_path": "@DIR@/cert.pem", "key_path": "@DIR@/key.pem" }
+    }
+  ],
+  "outbounds": [ { "type": "direct", "tag": "direct" } ],
+  "route": {
+    "rules": [
+      { "port": 53, "action": "hijack-dns" },
+      { "ip_cidr": "198.51.100.7/32", "action": "route-options", "override_address": "198.51.100.8" },
+      { "ip_cidr": "2001:db8::7/128", "action": "route-options", "override_address": "2001:db8::8" }
+    ],
+    "final": "direct"
+  }
+}

@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# kernel.sh <upstream-tree> <out-dir>: the router's own kernel source, built for the
+# MIPS Malta board that QEMU emulates, with the router's network options built in.
+# Runs inside the build container, after the firmware (it reads trunk/linux-3.4.x/.config).
+set -euo pipefail
+UP=${1:?} OUT=${2:?}
+K=$OUT/linux
+CROSS=$UP/toolchain/out/bin/mipsel-linux-uclibc-
+router=$UP/trunk/linux-3.4.x/.config
+[ -s "$router" ] || { echo "no router kernel config"; exit 1; }
+if [ ! -d "$K" ]; then
+    mkdir -p "$K"
+    git -C "$UP" archive HEAD:trunk/linux-3.4.x | tar -x -C "$K"
+fi
+m() { make -C "$K" ARCH=mips CROSS_COMPILE="$CROSS" "$@"; }
+m malta_defconfig > /dev/null
+# Network stack as on the router, modules built in.
+grep -E '^CONFIG_(NET|NETFILTER|NF|IP|IP6|IPV6|INET|INET6|BRIDGE|VLAN|TUN|SQUASHFS|XZ|XFRM|NAT|DNS)[A-Z0-9_]*=' "$router" \
+    | grep -vE 'RALINK|_IMQ|FP_SMB|RA_|NET_VENDOR|NETDEV_1000|NET_ETHERNET|WIRELESS|VENDOR_RALINK' \
+    | sed -E 's/=m$/=y/' > "$OUT/router-net"
+cat >> "$OUT/router-net" <<'C'
+CONFIG_CPU_LITTLE_ENDIAN=y
+CONFIG_CPU_MIPS32_R2=y
+CONFIG_HZ_250=y
+CONFIG_PREEMPT_NONE=y
+CONFIG_NET_VENDOR_AMD=y
+CONFIG_PCNET32=y
+CONFIG_IDE=y
+CONFIG_BLK_DEV_IDE=y
+CONFIG_IDE_GENERIC=y
+CONFIG_IDE_GD=y
+CONFIG_IDE_GD_ATA=y
+CONFIG_BLK_DEV_IDEPCI=y
+CONFIG_BLK_DEV_IDEDMA_PCI=y
+CONFIG_BLK_DEV_PIIX=y
+CONFIG_TMPFS=y
+CONFIG_DEVTMPFS=y
+CONFIG_NAMESPACES=y
+CONFIG_NET_NS=y
+CONFIG_VETH=y
+CONFIG_SERIAL_8250=y
+CONFIG_SERIAL_8250_CONSOLE=y
+C
+while IFS='=' read -r k v; do
+    [ -n "$k" ] || continue
+    sed -i -E "/^(# )?$k(=| is not set)/d" "$K/.config"
+    echo "$k=$v" >> "$K/.config"
+done < "$OUT/router-net"
+sed -i -E 's/^CONFIG_CPU_BIG_ENDIAN=y/# CONFIG_CPU_BIG_ENDIAN is not set/; s/^CONFIG_CPU_MIPS32_R1=y/# CONFIG_CPU_MIPS32_R1 is not set/; s/^CONFIG_HZ_100=y/# CONFIG_HZ_100 is not set/' "$K/.config"
+(yes '' || true) | m oldconfig > "$OUT/oldconfig.log" 2>&1 || true
+for need in CONFIG_TUN CONFIG_NETFILTER_XT_TARGET_MARK CONFIG_IP_MULTIPLE_TABLES CONFIG_IP6_NF_MANGLE CONFIG_NET_NS CONFIG_VETH CONFIG_SQUASHFS_XZ CONFIG_PCNET32 CONFIG_BLK_DEV_PIIX; do
+    grep -q "^$need=y" "$K/.config" || { echo "::error::test kernel lost $need"; exit 1; }
+done
+m -j"$(nproc)" vmlinux
+cp "$K/vmlinux" "$OUT/vmlinux"
