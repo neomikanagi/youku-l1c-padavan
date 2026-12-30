@@ -79,23 +79,29 @@ rules_one() {
 	# If sing-box dies its route goes with the device; this one then stops the traffic
 	# instead of letting it out unproxied.
 	ip -$v route replace unreachable default metric 4000 table $TABLE 2>/dev/null
-	ip -$v route replace default dev "$tun" metric 10 table $TABLE
+	ip -$v route replace default dev "$tun" metric 10 table $TABLE 2>/dev/null
 }
 
 rules_on() {
 	local tun
 	tun=$(cat "$RUN/tun" 2>/dev/null)
-	[ -n "$tun" ] && [ -d "/sys/class/net/$tun" ] || return 1
-	echo 0 > "/proc/sys/net/ipv4/conf/$tun/rp_filter"
+	[ -n "$tun" ] || return 1
+	if [ -d "/sys/class/net/$tun" ]; then
+		echo 0 > "/proc/sys/net/ipv4/conf/$tun/rp_filter"
+	else
+		# Firewall rebuilt while sing-box is being restarted: keep the traffic stopped.
+		[ -f "$RUN/on" ] || return 1
+	fi
 	rules_one iptables 4 "$tun" "$PRIVATE4"
 	have_ip6 && rules_one ip6tables 6 "$tun" "$PRIVATE6"
 	ip route flush cache 2>/dev/null
-	return 0
+	touch "$RUN/on"
 }
 
 rules_off() {
 	local c v tun
 	tun=$(cat "$RUN/tun" 2>/dev/null)
+	rm -f "$RUN/on"
 	for v in 4 6; do
 		c=iptables; [ $v = 6 ] && c=ip6tables
 		[ $v = 6 ] && [ ! -d /proc/sys/net/ipv6 ] && continue

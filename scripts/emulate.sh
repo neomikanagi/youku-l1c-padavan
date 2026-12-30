@@ -14,7 +14,7 @@ box -e GOCACHE=/c/build -e GOMODCACHE=/c/mod -e CGO_ENABLED=0 -v "$WORK:/w" -v "
     cd /t/probe && GOOS=linux GOARCH=mipsle GOMIPS=softfloat go build -trimpath -ldflags "-s -w" -o /w/emu/probe main.go
     cd /w/sing-box && go build -trimpath -buildvcs=false -tags with_quic,with_utls,badlinkname,tfogo_checklinkname0 \
         -ldflags "-checklinkname=0" -o /w/emu/sing-box ./cmd/sing-box'
-docker build -q -t l1c-test "$ROOT/test"
+docker build -q --network host -t l1c-test "$ROOT/test"
 # Its own network namespace: the test adds documentation addresses there, not on the host.
 docker run --rm --cap-add NET_ADMIN --sysctl net.ipv6.conf.all.disable_ipv6=0 -v "$WORK:/w" -v "$ROOT/test:/t:ro" l1c-test \
     bash /t/run.sh /w/src/trunk/romfs /w/emu/vmlinux /w/emu/sing-box /w/emu/probe /w/emu

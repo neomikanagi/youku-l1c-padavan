@@ -131,6 +131,8 @@ nvram set singbox_lan_mode=0; nvram set singbox_lan_list=; singbox.sh reload
 
 kill -9 $(pidof sing-box); sleep 2
 expect "nothing leaks while sing-box is down" "FAIL" client http 198.51.100.7:80
+base_rules; singbox.sh reload
+expect "nor when the firewall is rebuilt meanwhile" "FAIL" client http 198.51.100.7:80
 n=0; while [ $n -lt 90 ]; do sleep 2; n=$((n + 2)); grep -q '运行中' /tmp/sbstate.txt && break; done
 expect "comes back by itself (${n}s)" "path=proxy" client http 198.51.100.7:80
 

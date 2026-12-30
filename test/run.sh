@@ -7,7 +7,6 @@ ROMFS=${1:?} KERNEL=${2:?} SB=${3:?} PROBE=${4:?} OUT=${5:?}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 D=$(mktemp -d)
 for a in 198.51.100.7/32 198.51.100.8/32; do ip addr add $a dev lo; done
-echo 0 > /proc/sys/net/ipv6/conf/lo/disable_ipv6 2>/dev/null || true
 for a in 2001:db8::7/128 2001:db8::8/128; do ip -6 addr add $a dev lo; done
 
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 -subj /CN=www.example.com \
