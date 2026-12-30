@@ -101,6 +101,9 @@ for proto in reality hysteria2; do
 	expect "$proto dns to an outside server is caught" "198.51.100.2" client dns 198.51.100.53:53 where.test
 	expect "$proto 8 MB download" "path=proxy" client http 198.51.100.7:81
 	echo "$proto: $(client http 198.51.100.7:81)"
+	# Reality needs a handshake for each connection, which this CPU does about eight times a second.
+	many=150; [ $proto = reality ] && many=30
+	expect "$proto $many connections at once" "answered=$many of $many" client many 198.51.100.7:80 $many
 	echo "$proto memory: $(grep -E 'VmRSS|VmHWM' /proc/$(pidof sing-box)/status | tr -s '\t ' ' ' | tr '\n' ' ') $(grep MemFree /proc/meminfo)"
 done
 expect "LAN and private addresses stay direct" "path=private" client http 10.0.2.2:8080

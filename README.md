@@ -49,7 +49,16 @@
 
 支持的出站：VLESS（含 Reality）、VMess、Trojan、Shadowsocks、Hysteria 1/2、TUIC、AnyTLS、ShadowTLS、SOCKS、HTTP。为省空间去掉了 Tor、SSH、Snell、gVisor 和 WireGuard 出站；WireGuard 用老毛子自己的 VPN 客户端。带 Clash API，可以配面板切节点。
 
-**速度**：MT7620A 是 580 MHz 单核，没有加密指令，加解密全靠软件，代理速度会明显低于直连。Shadowsocks 或 Reality 比走 QUIC 的 Hysteria 2 省 CPU。
+**速度**：MT7620A 是 580 MHz 单核，没有加密指令，加解密全靠软件，代理速度会明显低于直连。选哪种协议差别很大，下面是 QEMU 里量的 CPU 时间，只看相对大小，不是真机速度：
+
+| 出站 | 每条新连接 | 每传 8 MB |
+|---|---|---|
+| Shadowsocks（chacha20-ietf-poly1305） | 31 ms | 6.3 s |
+| Hysteria 2 | 48 ms | 13.0 s |
+| VLESS + Reality，不用 Vision，开 `multiplex` | 54 ms | 6.6 s |
+| VLESS + Reality + Vision（模板） | 127 ms | 6.6 s |
+
+看网页连接多，Hysteria 2 更顺；下载大文件，Reality 更快。Reality 每条连接都要单独握手，同时开 150 条会大量超时，Hysteria 2 没事。`multiplex` 要服务端也是 sing-box 并开启。两样都占便宜的是 Shadowsocks，但它容易被识别。
 
 ## 和上游的区别
 

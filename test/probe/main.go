@@ -1,6 +1,7 @@
 // probe: short network checks for the LAN client in the test.
 //
 //	probe http|udp <address>             connect, print what came back
+//	probe many <address> <n>             n connections open at the same time, then one request on each
 //	probe dns <server> <name>            look a name up
 //	probe page <url> <text>...           fetch a page of the router's web interface, look for the texts
 //	probe apply <url> <file> <k=v>...    press "Apply" on the sing-box page with this config.json
@@ -15,6 +16,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -75,6 +78,33 @@ func main() {
 			last = last[len(last)-40:]
 		}
 		fmt.Println("OK", total, "bytes in", time.Since(start).Round(time.Millisecond), last)
+	case "many":
+		n := 0
+		fmt.Sscan(os.Args[3], &n)
+		var opened, answered sync.WaitGroup
+		var good atomic.Int32
+		start := time.Now()
+		for range n {
+			opened.Add(1)
+			answered.Add(1)
+			go func() {
+				defer answered.Done()
+				c, err := net.DialTimeout("tcp", addr, 60*time.Second)
+				opened.Done()
+				if err != nil {
+					return
+				}
+				defer c.Close()
+				opened.Wait()
+				c.SetDeadline(time.Now().Add(120 * time.Second))
+				c.Write([]byte("GET / HTTP/1.0\r\n\r\n"))
+				if b, _ := io.ReadAll(c); strings.HasSuffix(string(b), "path=proxy") {
+					good.Add(1)
+				}
+			}()
+		}
+		answered.Wait()
+		fmt.Printf("answered=%d of %d in %s\n", good.Load(), n, time.Since(start).Round(time.Second))
 	case "dns":
 		r := net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{Timeout: wait}).DialContext(ctx, "udp", addr)
