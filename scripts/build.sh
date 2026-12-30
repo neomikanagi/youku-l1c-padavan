@@ -11,7 +11,8 @@ SB_VER=${SINGBOX_VERSION:-$(singbox_latest)}
 
 [ -d "$WORK/src/trunk/user/singbox" ] || bash "$ROOT/scripts/prepare.sh" "$WORK/src"
 
-box() { docker run --rm --network host --user "$(id -u):$(id -g)" -e HOME=/tmp ${DOCKER_LIMITS:-} "$@"; }
+# crosstool-NG wants a name for the user id.
+box() { docker run --rm --network host --user "$(id -u):$(id -g)" -v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro -e HOME=/tmp ${DOCKER_LIMITS:-} "$@"; }
 
 docker build -q --network host -t l1c-build -f "$ROOT/Dockerfile" "$ROOT/scripts"
 

@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 WORK=$(cd "${1:?}" && pwd)
 mkdir -p "$WORK/emu"
-box() { docker run --rm --network host --user "$(id -u):$(id -g)" -e HOME=/tmp ${DOCKER_LIMITS:-} "$@"; }
+box() { docker run --rm --network host --user "$(id -u):$(id -g)" -v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro -e HOME=/tmp ${DOCKER_LIMITS:-} "$@"; }
 [ -s "$WORK/emu/vmlinux" ] || box -v "$WORK:/w" -v "$ROOT/test:/t:ro" l1c-build bash /t/kernel.sh /w/src /w/emu > "$WORK/emu/kernel.log" 2>&1 \
     || { tail -n 40 "$WORK/emu/kernel.log"; exit 1; }
 go=$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' "$WORK/sing-box/go.mod")
