@@ -58,7 +58,7 @@
 | VLESS + Reality，不用 Vision，开 `multiplex` | 54 ms | 6.6 s |
 | VLESS + Reality + Vision（模板） | 127 ms | 6.6 s |
 
-看网页连接多，Hysteria 2 更顺；下载大文件，Reality 更快。Reality 每条连接都要单独握手，同时开 30 条没问题，150 条会有一部分来不及握手，Hysteria 2 没事。`multiplex` 要服务端也是 sing-box 并开启。两样都占便宜的是 Shadowsocks，但它容易被识别。
+看网页连接多，Hysteria 2 更顺；下载大文件，Reality 更快。Reality 每条连接都要单独握手，同时开 30 条没问题；150 条时 CPU 来不及握手，会大量超时（QEMU 里三次各成 115、9、122 条），Hysteria 2 没事。`multiplex` 要服务端也是 sing-box 并开启。两样都占便宜的是 Shadowsocks，但它容易被识别。
 
 ## 和上游的区别
 
