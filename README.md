@@ -2,7 +2,7 @@
 
 自动跟上游编译：老毛子跟 [nilabsent/padavan-ng](https://github.com/nilabsent/padavan-ng)，代理核心跟 [sing-box](https://github.com/SagerNet/sing-box) 正式版。每天查一次，任一边有更新就重编；发布前先在 QEMU 里当路由器跑一遍代理。
 
-**只能刷 YK-L1c（MT7620A，16 MB 闪存，128 MB 内存，只有 2.4G）。** 32 MB 的 YK-L1 分区不同，不能刷。未经真机验证。
+**只能刷 YK-L1c（MT7620A，16 MB 闪存，128 MB 内存，只有 2.4G）。** 32 MB 的 YK-L1 分区不同，不能刷。真机上从 hiboy 版网页刷入成功（2026-12-31），代理还没在真机上试过。
 
 ## 刷机
 
