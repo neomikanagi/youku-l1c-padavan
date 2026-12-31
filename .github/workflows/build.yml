@@ -84,6 +84,9 @@ jobs:
             老毛子 [padavan-ng](https://github.com/nilabsent/padavan-ng) `${{ env.UPSTREAM_SHA }}`（${{ env.UPSTREAM_DATE }}）+ sing-box ${{ env.SINGBOX }}。
 
             只能刷优酷 YK-L1c（MT7620A，16 MB 闪存），不能刷 32 MB 的 YK-L1。代理功能已在 QEMU 里用同版本内核跑通，未经真机验证。刷机前先备份整片闪存，至少备份 `Factory` 分区。
+
+            - `YK-L1c-*.trx`：在 Breed 里刷，或者从本固件升级。
+            - `YK-L1c-*-from-hiboy.trx`：路由器上是 hiboy 版老毛子时，在它的「固件升级」页里传这个。没有这个文件说明固件超过了它的分区，走 Breed。
       - name: Prune old releases
         env:
           GH_TOKEN: ${{ github.token }}

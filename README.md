@@ -8,9 +8,11 @@
 
 1. 要先有 [Breed](https://breed.hackpascal.net/) 之类的不死引导，原厂引导不认老毛子固件。Breed 官网里优酷 MT7620 的是 `breed-mt7620-youku-yk1.bin`。
 2. 进 Breed，备份整片闪存；`Factory` 分区里是无线校准和 MAC，丢了找不回。
-3. 发布页下载 `YK-L1c-*.trx`，核对 `SHA256SUMS`。
+3. 发布页下载 `YK-L1c-*.trx`（不带 `from-hiboy` 的那个），核对 `SHA256SUMS`。
 4. Breed「固件更新」只勾固件，选这个文件，闪存布局用公版（起点 `0x50000`）。
-5. 从别的固件换过来，刷完在老毛子里恢复一次出厂设置。已经是本固件的，直接在「系统管理 → 固件升级」里升级，设置保留。
+5. 从别的固件换过来，刷完在老毛子里恢复一次出厂设置；在那之前地址和密码还是原来固件的。已经是本固件的，直接在「系统管理 → 固件升级」里升级，设置保留。
+
+**路由器上已经是 hiboy 版老毛子**（型号显示 `RT-N14U-GPIO`）：不用进 Breed，在它的「系统管理 → 固件升级」里传 `YK-L1c-*-from-hiboy.trx`，再做第 5 步。普通的 `.trx` 会报「升级固件失败」：它只认自己的型号名，留给固件的分区也小 448 KB。两个文件内容一样，只差文件头里的型号；换过来以后都用普通的那个。hiboy 的固件 L1 和 L1c 通用，型号检查挡不住刷错，32 MB 的 L1 不要传。
 
 默认地址 `192.168.1.1`，账号 `admin` / `admin`，Wi-Fi 密码 `1234567890`。首次登录先改掉。界面语言跟浏览器走，也可以在右上角选「简体中文」。
 
@@ -47,7 +49,7 @@
 - 从别处贴来的 `auto_route`、`strict_route`、`gvisor` 会自动改掉：路由由固件接管，内核 3.4 用不了 sing-box 自己那套。
 - `route.default_domain_resolver` 不要指向 `local`，那会绕回路由器自己。
 
-支持的出站：VLESS（含 Reality）、VMess、Trojan、Shadowsocks、Hysteria 1/2、TUIC、AnyTLS、ShadowTLS、SOCKS、HTTP。为省空间去掉了 Tor、SSH、Snell、gVisor 和 WireGuard 出站；WireGuard 用老毛子自己的 VPN 客户端。带 Clash API，可以配面板切节点。
+支持的出站：VLESS（含 Reality）、VMess、Trojan、Shadowsocks、Hysteria 1/2、TUIC、AnyTLS、ShadowTLS、SOCKS、HTTP。为省空间去掉了 Tor、SSH、Snell、gVisor 和 WireGuard 出站；WireGuard 用老毛子自己的 VPN 客户端，可以和 sing-box 同时开。带 Clash API，可以配面板切节点。
 
 **速度**：MT7620A 是 580 MHz 单核，没有加密指令，加解密全靠软件，代理速度会明显低于直连。选哪种协议差别很大，下面是 QEMU 里量的 CPU 时间，只看相对大小，不是真机速度：
 
@@ -64,7 +66,7 @@
 
 - L1c 的闪存改回 16 MB。上游这个型号是照 32 MB 的 L1 抄的，设置分区落在闪存之外。
 - 加 sing-box、它的网页和开机启动，加简体中文。
-- 去掉影音、下载、Samba、FTP、打印机、OpenVPN、IPsec 和其他 DNS / DPI 工具，给 sing-box 腾出约 9 MB。留着 WireGuard、IPv6、USB（FAT / ext4）、HTTPS、SSH、SFTP、curl、iperf3、zram。
+- 去掉影音、下载、Samba、FTP、打印机、OpenVPN、IPsec 和其他 DNS / DPI 工具，给 sing-box 腾出约 9 MB。留着 WireGuard、IPv6、USB（FAT / ext4）、HTTPS、SSH、SFTP、curl、zram。
 
 ## 目录
 
@@ -77,6 +79,7 @@
 | `dict/` | 中文界面 |
 | `scripts/build.sh` | 编译，只需要 Docker：`bash scripts/build.sh work` |
 | `scripts/verify.sh` | 检查大小、分区表和内容，不合格不发布 |
+| `scripts/hiboy-image.py` | 换上 hiboy 的型号名，生成 `from-hiboy` 那个文件 |
 | `scripts/emulate.sh`、`test/` | QEMU 验证：同版本内核、128 MB 内存、固件自己的程序（网页、防火墙、dnsmasq、sing-box），从一台局域网设备登录网页填配置、测代理、测断流和恢复 |
 
-编译停在 `patches` 说明上游改了同一处；停在 `config/overrides` 说明选项改名；停在大小检查，说明 sing-box 又长大了（现在余 0.4 MB），在 `config/overrides` 里再关一两项，先关 `IPERF3`；停在 QEMU 验证，日志在构建附件 `logs` 里。
+编译停在 `patches` 说明上游改了同一处；停在 `config/overrides` 说明选项改名；停在大小检查，说明 sing-box 又长大了（现在余 0.4 MB），在 `config/overrides` 里再关一两项，先关 `FS_TOOLS`；`mt76x2_ap` 驱动不能删，2.4G 靠它；发布里没有 `from-hiboy` 文件，说明固件超过了 hiboy 的 15 MB 分区（现在只余约 8 KB），要么同样再关一项，要么走 Breed；停在 QEMU 验证，日志在构建附件 `logs` 里。

@@ -71,6 +71,9 @@ rules_one() {
 	$c -t mangle -A $CHAIN -m conntrack --ctdir REPLY -j RETURN
 	for n in $nets; do $c -t mangle -A $CHAIN -d "$n" -j RETURN; done
 	mark_clients "$c" "$v"
+	# The firmware's own WireGuard client restores marks from the connection after this
+	# chain. Without the mark there too it would clear it, and the traffic go out unproxied.
+	$c -t mangle -A $CHAIN -m mark --mark $MARK -j CONNMARK --set-xmark $MARK
 	add_once "$c" mangle PREROUTING -i $LAN -j $CHAIN
 	add_once "$c" filter FORWARD -i "$tun" -j ACCEPT
 	add_once "$c" filter FORWARD -o "$tun" -j ACCEPT

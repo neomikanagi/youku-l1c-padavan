@@ -51,6 +51,7 @@ mkdir -p "$DIST"
 sha=$(git -C "$WORK/src" rev-parse HEAD)
 name="YK-L1c-$(date +%Y%m%d)-${sha:0:7}-singbox-$(cat "$WORK/singbox.version").trx"
 cp "$img" "$DIST/$name"
-(cd "$DIST" && sha256sum "$name" > SHA256SUMS)
+python3 "$(dirname "${BASH_SOURCE[0]}")/hiboy-image.py" "$DIST/$name" "$DIST/${name%.trx}-from-hiboy.trx"
+(cd "$DIST" && sha256sum -- *.trx > SHA256SUMS)
 grep '^CONFIG_' "$TRUNK/.config" > "$DIST/build.config"
 echo "OK $name: $size bytes, $((MAX - size)) bytes below the limit"

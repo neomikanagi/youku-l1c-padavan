@@ -108,6 +108,13 @@ for proto in reality hysteria2; do
 done
 expect "LAN and private addresses stay direct" "path=private" client http 10.0.2.2:8080
 
+# wgc.sh, the firmware's WireGuard client, puts this behind singbox.sh's chain
+iptables -t mangle -A PREROUTING -s 192.168.2.0/24 -j CONNMARK --restore-mark
+expect "tcp stays proxied next to the WireGuard client" "path=proxy" client http 198.51.100.7:80
+expect "and udp" "path=proxy" client udp 198.51.100.7:9999
+expect "and private addresses direct" "path=private" client http 10.0.2.2:8080
+iptables -t mangle -D PREROUTING -s 192.168.2.0/24 -j CONNMARK --restore-mark
+
 restart_firewall
 expect "survives a firewall rebuild" "path=proxy" client http 198.51.100.7:80
 
